@@ -1,5 +1,7 @@
 # gene-expression-analysis
 
+[View the full project report (French PDF)](https://github.com/pemarsnv/gene-expression-analysis/blob/main/report.pdf)
+
 This project explores gene expression data from a model plant to study how different treatments affect gene activity over time.
 
 The dataset contains 542 genes measured across 3 treatments (T1, T2 and T3), 6 time points (1h to 6h) and 2 replicates. It includes both quantitative expression measurements and qualitative expression categories (over-expressed, under-expressed or unchanged).
