@@ -17,3 +17,5 @@ The project focuses on exploring the relationships between treatments, time poin
 - Comparison and interpretation of clusters using both quantitative and qualitative variables
 
 The analysis is conducted at two levels: first by examining treatment and time-point measurements, then by studying individual gene expression profiles using averaged replicate measurements.
+
+The report was made in RMarkdown using RStudio.
