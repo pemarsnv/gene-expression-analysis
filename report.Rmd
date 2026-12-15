@@ -1,0 +1,971 @@
+---
+title: "Analyse de données - Projet"
+date: "3MIC - 2024-2025"
+author:
+- 'Yohann Marguier'
+- 'Pema Rasoanaivo'
+header-includes:
+  - \usepackage{placeins}
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 4
+    number_sections: true
+  html_document:
+    toc: true
+    toc_depth: '4'
+    df_print: paged
+---
+
+```{css,echo=F}
+.badCode {
+background-color: #C9DDE4;
+}
+
+.corrO { background-color: rgb(255,238,237); }
+.corrS { background-color: pink; color: black; border: 1px solid red; }
+```
+
+```{r setup, echo=FALSE, cache=FALSE}
+library(knitr)
+## Global options
+options(max.print="75")
+opts_chunk$set(echo=TRUE,
+	             cache=FALSE,
+               prompt=FALSE,
+               tidy=TRUE,
+               comment=NA,
+               message=FALSE,
+               warning=FALSE,
+               class.source="badCode")
+opts_knit$set(width=75)
+```
+
+```{r,echo=F, error=F,warning=F}
+library(utils)
+library(corrplot)
+library(ggplot2)
+library(gridExtra)
+library(FactoMineR)
+library(factoextra)
+library(reshape2)
+library(dplyr)
+library(DT)
+library(circlize)
+library(clusterSim)
+library(klaR)
+library(mclust)
+library(ggpubr)
+```
+
+# Introduction 
+
+Ce projet porte sur l'analyse d'un jeu de données portant sur l'expression des gènes d'une plante modèle. Pour cela, nous allons analyser le jeu de données sous différents angles à l'aide de l'analyse de composantes principales (souvent abrégée ACP) et en effectuant divers clusterings. 
+
+# Description des données
+
+Le jeu de données suivant permet d'étudier l'expression des gènes d'une plante modèle.
+
+Pour chacun de ces gènes, qui sont nos individus, on a deux types de variable :
+
+-   Les variables quantitatives continues représentées sous la forme *Tt_sh_Rr* mesurent la différence d'expression de notre gène g selon le traitement administré *t* (T1, T2 ou T3), le temps écoulé depuis l'administration *s* (1h, 2h, 3h, 4h, 5h, 6h) et le réplicat *r* (R1 ou R2), en comparaison avec g sans administration de traitement.
+
+Exemple : T1_2H_R1 représente la différence d'expression des gènes g si on ne leur administre aucun traitement, et si on lui a administré le traitement T1 il y a 2 heures sur le réplicat 1.
+
+-   Les variables qualitatives ordinales *ExpTt* représentent comment le gène s'exprime au bout de 6 heures ("Sur" s'il est sur-exprimé, "Sous" s'il est sous-exprimé, "Non" s'il n'y a pas de différence d'expression significative) en suivant le traitement t (ExpT1, ExpT2, ExpT3).
+
+Ainsi on a un jeu de données composé de $n=542$ individus et $p=39$ variables.
+
+```{r,echo=F}
+
+Genes<-read.table("DataProjet3MIC-2425.txt", header=T, sep= ";")
+
+#conversion des variables qualitatives en vecteur
+Genes$ExpT1<-as.factor(Genes$ExpT1)
+Genes$ExpT2<-as.factor(Genes$ExpT2)
+Genes$ExpT3<-as.factor(Genes$ExpT3)
+
+```
+
+# Analyse du jeu de données
+
+## Analyse du type d'expression selon les traitements
+
+Nous avons premièrement décidé de tracer des diagrammes à barres représentant la répartition de type d'expression ("Sur" pour sur-exprimé, "Sous" pour sous-exprimé, "Non" s'il n'y a pas de différence notable) des gènes selon le **traitement**, afin d'avoir une vision superficielle des impacts de chacun de nos traitements.
+
+```{r,echo=F,fig.cap="Effectifs de types d'expression génétique selon le traitement", fig.width=6, fig.height=2.7}
+
+##Diagramme à barre représentant l'expression des gènes sous le traitement 1 
+eff1 <- as.vector(table(Genes$ExpT1))
+df1 <- data.frame(group=levels(Genes$ExpT1), eff1)
+g1<- ggplot(df1, aes(x="", y=eff1, fill=group))+geom_bar(stat = "identity")  + theme(legend.position = "none") + ylab("Effectif") + xlab("Traitement 1")
+
+##Diagramme à barre représentant l'expression des gènes sous le traitement 2
+eff2 <- as.vector(table(Genes$ExpT2))
+df2 <- data.frame(group=levels(Genes$ExpT2), eff2)
+g2<- ggplot(df2, aes(x="", y=eff2, fill=group))+geom_bar(stat = "identity")+theme(legend.position = "none") + ylab("") + xlab("Traitement 2")
+
+##Diagramme à barre représentant l'expression des gènes sous le traitement 3
+eff3 <- as.vector(table(Genes$ExpT3))
+df3 <- data.frame(group=levels(Genes$ExpT3), eff3)
+g3 <- ggplot(df3, aes(x="", y=eff3, fill=group))+geom_bar(width = 0.5, stat = "identity") + ylab("") + xlab("Traitement 3") + scale_fill_discrete(name = "Type")
+
+grid.arrange(g1,g2,g3,ncol=3,widths = c(1/4, 1/4, 2/4))
+```
+
+\FloatBarrier
+
+**Observations :**
+
+-   Le traitement 1 a une très grande proportion de gènes ne s'exprimant pas de manière remarquable, avec environ 80% de Non.
+-   Les traitements 2 et 3 ont une grande part d'expressions importantes, mais aussi une répartition extrêmement similaire, avec environ 50% de gènes en sur-expression et environ 45% de gènes en sous-expression tous les deux.
+
+**Interprétations :**
+
+-   Le traitement 1 n'a pas un impact significatif, puisque très peu des gènes se trouvent à s'exprimer de manière significative après son passage. En parallèle, les traitements 2 et 3 ont bien plus d'impact.
+-   Le fait que les traitements 2 et 3 aient presque les mêmes répartitions de type d'expression peut s'expliquer par le fait que le traitement 3 réfère simplement au fait d'utiliser les deux traitements précédents; le traitement 1 n'a pas beaucoup d'impact là où le 2 en a significativement, il est donc cohérent que l'impact 3 ait un impact final ressemblant au 2.
+
+Pour vérifier si cette théorie est bonne, nous allons faire un tableau comparant ExpT2 et ExpT3. Les lignes correspondent à leur appartenance en ExpT2, les colonnes en ExpT3.
+
+```{r, echo=F ,fig.cap="Tableau de comparaison des variables ExpT2 et ExpT3", fig.width=4, fig.height=4}
+tb <- table(Genes[,38], Genes[,39])
+tb
+```
+
+Les 247 gènes appartenant à la catégorie Sous en ExpT2 appartiennent quasi exclusivement à la catégorie Sous en ExpT3 à une exception près, tandis que les 284 gènes appartenant à la catégorie Sur en ExpT2 appartiennent exclusivement à la catégorie Sur en ExpT3. Cela soutient donc notre théorie précédente. 
+
+On a une première idée sur l'expression de nos gènes selon les différents traitements au bout de 6 heures. Pour approfondir cette vision, nous allons tracer un nouveau graphe comparant les valeurs des expressions au bout de 6h selon non seulement les traitements, mais aussi les **réplicats**, et ce sous forme de boîtes à moustache.
+
+## Dispersion de l'expression génétique selon les traitements et réplicats
+
+\FloatBarrier
+
+```{r,echo=F,fig.cap="Dispersion de l'expression génétique selon le traitement et le réplicat après 6 heures", fig.width=5, fig.height=3}
+
+#On utilise la fonction melt pour pouvoir tracer les boxplots qui nécessite une colonne d'identifiants (ici g)
+
+Genes$g <- rownames(Genes)
+Genes6H<-dplyr::select(Genes,g,T1_6H_R1,T2_6H_R1,T3_6H_R1,T1_6H_R2,T2_6H_R2,T3_6H_R2)
+Genes6H_melted <- melt(Genes6H, id.vars="g")
+
+ggplot(Genes6H_melted,aes(x=variable,y=value))+geom_boxplot()+xlab("Couples traitement & réplicat à la 6ème heure")+ylab("Expression génétique")+scale_x_discrete(labels = c("T1 R1", "T2 R1", "T3 R1", "T1 R2", "T2 R2","T3 R2"))
+
+```
+
+\FloatBarrier
+
+**Observations :**
+
+(Toutes les valeurs de nos observations sont arrondies après lecture graphique et ne sont donc pas exactes.)
+
+-   Pour T1-R1, la médiane est à -0.4 et la boîte à moustache a une taille de 0.8 (quantile supérieur à 0.2 et quantile inférieur à -0.6)
+
+-   Pour T2-R1, la médiane est à 2 et la boîte à moustache a une taille de 5 (quantile supérieur à 2.6 et quantile inférieur à -2.5)
+
+-   Pour T3-R1, la médiane est à 2 et la boîte à moustache a une taille de 4.5 (quantile supérieur à 2.6 et quantile inférieur à -2.2)
+
+-   Pour T1_R2, la médiane est à -1 et la boîte à moustache a une taille de 1.5 (quantile supérieur à 0.3 et quantile inférieur à -1.2)
+
+-   Pour T2_R2, la médiane est à 2.1 et la boîte à moustache a une taille de 5 (quantile supérieur à 2.5 et quantile inférieur à -2.5)
+
+-   Pour T3_R2, la médiane est à 2 et la boîte à moustache a une taille de 5.1 (quantile supérieur à 2.5 et quantile inférieur à -2.6)
+
+-   La boîte à moustache de T1_R2 est un peu plus grande que T1_R1, avec une médiane plus basse
+
+-   Le quantile supérieur de T2_R1 est légèrement plus haut que celui de T2_R2.
+
+-   Le quantile supérieur de T3_R1 est légèrement plus haut que celui de T3_R2.
+
+**Interprétations :**
+
+Les interprétations sont très similaires à celles que l'ont a faites sur la figure 1 
+
+Par rapport aux traitements : les interprétations sont très similaires à celles faites précédemment, T1 ne s'exprime que très peu tandis que T2 et T3 s'expriment plus, et de manière fortement similaire.
+
+Par rapport aux réplicats : les deux réplicats réagissent de manière très similaires aux traitements, mais pas strictement identiques !
+
+On a donc maintenant une vision sur l'expression des gènes à l'heure 6 selon le traitement et le réplicat. Pour mieux visualiser la différence entre les deux réplicats mais aussi voir les effets du traitement **sur les 6 heures** post-administration, nous avons décidé de tracer des graphes représentant l'expression des gènes en fonction de l'heure depuis l'administration du traitement.
+
+## Évolution de l'expression génétique dans le temps
+
+### Étude de la moyenne des Tt_sH_Rr
+
+\FloatBarrier
+
+```{r, echo=F ,fig.cap="Courbe des moyenne des Tt_sH_Rr", fig.width=6, fig.height=3.72}
+
+##on détermine les ordonnées et les abscisses 
+exp <- c("T1_-H_R1","T2_-H_R1","T3_-H_R1","T1_-H_R2","T2_-H_R2","T3_-H_R2")
+hrs <- seq(1,6,1)
+
+##on créé la matrice des moyennes pour chaque couple traitement/réplicat à chaque heures
+expression <- matrix(0,nrow=length(exp),ncol=length(hrs))
+for (i in 1:length(exp)){
+  for (j in 1:length(hrs)){
+    var=gsub("-", as.character(hrs[j]),exp[i])
+    expression[i,j] = mean(Genes[[var]])
+  }
+}
+
+df<-data.frame(eps=rep(hrs,each=length(exp)),
+              minPts=as.factor(rep(exp,length(hrs))),
+              Expression=c(expression))
+
+minPts_renamed <- c(
+  "T1_-H_R1" = "T1 R1",
+  "T2_-H_R1" = "T2 R1",
+  "T3_-H_R1" = "T3 R1",
+  "T1_-H_R2" = "T1 R2",
+  "T2_-H_R2" = "T2 R2",
+  "T3_-H_R2" = "T3 R2"
+)
+
+df$minPts <- minPts_renamed[df$minPts]
+
+ggplot(df, aes(x = eps, y = Expression, col = minPts)) +
+  geom_point() +
+  geom_line() +
+  scale_x_continuous(breaks = unique(df$eps)) +
+  scale_color_manual(
+  values = c(
+      "T1 R1" = "#DEB841",     
+      "T2 R1" = "#91A6FF",
+      "T3 R1" = "#C83E4D",
+      "T1 R2" = "#EDD382",
+      "T2 R2" = "#5465FF",
+      "T3 R2" = "#F03A47"),
+  name = 'Couples trait/rép') +
+  ylab("Moyenne des expressions génétiques") + 
+  xlab("Nombre d'heures depuis administration")
+
+```
+
+\FloatBarrier
+
+**Observations :**
+
+-   Les deux réplicats traités avec *T1* ont des moyennes qui ont des variations chaotiques l'une par rapport à l'autre et les deux courbes sont très espacées.
+-   Les deux réplicats traités avec *T2* ont des moyennes qui ont des variations similaires pourtant les deux courbes sont très espacées
+-   *T3* a les réplicats qui ont les moyennes le plus similiaires
+
+**Interprétations :**
+
+-   *T3* semble être le traitement le plus fiable puisque les moyenne des deux répliques sont celles qui coïncident le mieux
+-   *T1* reste le traitement qui a le comportement le moins ordonnées. Par ailleurs, son allure "chaotique" pourrait expliqué pourquoi *ExpT1* sont majoritairement des "non".
+
+### Étude de la variance et de l'écart type des Tt_sH_Rr
+
+```{r, echo=F,fig.cap="Courbes des variances et des écarts-type des Tt_sH_Rr", fig.width=8, fig.height=3.5}
+
+#on créé la matrice des variances pour chaque couple traitement/réplicat à chaque heures
+variances <- matrix(0,nrow=length(exp),ncol=length(hrs))
+for (i in 1:length(exp)){
+  for (j in 1:length(hrs)){
+    var=gsub("-", as.character(hrs[j]),exp[i])
+    variances[i,j] = var(Genes[[var]])
+  }
+}
+
+df2<-data.frame(eps=rep(hrs,each=length(exp)),
+              minPts=as.factor(rep(exp,length(hrs))),
+              Expression=c(variances))
+
+
+df2$minPts <- minPts_renamed[df2$minPts]
+
+g1 <- ggplot(df2, aes(x = eps, y = Expression, col = minPts)) +
+  geom_point() +
+  geom_line() +
+  scale_x_continuous(breaks = unique(df$eps)) +
+  scale_color_manual(
+  values = c(
+      "T1 R1" = "#DEB841",     
+      "T2 R1" = "#91A6FF",
+      "T3 R1" = "#C83E4D",
+      "T1 R2" = "#EDD382",
+      "T2 R2" = "#5465FF",
+      "T3 R2" = "#F03A47"),
+  name = 'Couples trait/rép') +
+  ylab("Variance des expressions génétiques") + 
+  xlab("Nombre d'heures depuis administration") +theme(legend.position = "none") 
+
+#on créé la matrice des écart-types pour chaque couple traitement/réplicat à chaque heures
+standard_deviations <- matrix(0,nrow=length(exp),ncol=length(hrs))
+for (i in 1:length(exp)){
+  for (j in 1:length(hrs)){
+    var=gsub("-", as.character(hrs[j]),exp[i])
+    standard_deviations[i,j] = sd(Genes[[var]])
+  }
+}
+
+df3<-data.frame(eps=rep(hrs,each=length(exp)),
+              minPts=as.factor(rep(exp,length(hrs))),
+              Expression=c(standard_deviations))
+
+df3$minPts <- minPts_renamed[df3$minPts]
+
+g2 <- ggplot(df3, aes(x = eps, y = Expression, col = minPts)) +
+  geom_point() +
+  geom_line() +
+  scale_x_continuous(breaks = unique(df$eps)) +
+  scale_color_manual(
+  values = c(
+      "T1 R1" = "#DEB841",     
+      "T2 R1" = "#91A6FF",
+      "T3 R1" = "#C83E4D",
+      "T1 R2" = "#EDD382",
+      "T2 R2" = "#5465FF",
+      "T3 R2" = "#F03A47"),
+  name = 'Couples trait/rép') +
+  ylab("Ecart-type des expressions génétiques") + 
+  xlab("Nombre d'heures depuis administration") +theme(legend.position = "none") 
+
+ggarrange(g1, g2, ncol=2, common.legend = TRUE, legend="bottom")
+```
+
+\FloatBarrier
+
+**Observations :** Seuls les *variances* et les *écarts types* des réplicats de *T3* ont un comportement similaires
+
+**Interprétations :** Cette étude montre à nouveau (cf. figure 3) que *T3* semble être le traitement le plus fiable puisqu'il y a peu de variations dans les courbes entre les deux réplicats. On observe aussi que la variance et l'écart type de *T3* est élévée par rapport à d'autres courbes de graphiques (*T1_R1* et *T2_R1*). Néanmoins cette différence est à modérer. En effet, pour les deux autres traitements (*T1* et *T2*), il existe un réplicat (*T1_R2* et *T2_R2*) qui ont des courbes du même ordre de grandeur que celles de *T3*.
+
+## Corrélation
+
+Nous allons finir en étudiant la matrice de corrélation des attributs quantitatifs :
+
+\FloatBarrier
+
+```{r, echo=F,fig.cap="Corrélations entre tous les attributs quantitatifs de Genes", fig.width=3.5, fig.height=3}
+corrplot(cor(Genes[-c(37, 38, 39, 40) ]),method="ellipse", tl.cex=0.5)
+```
+
+\FloatBarrier
+
+**Observations :** De part sa taille, le graphique rend difficile l'interprétation des comportements entre quelques attributs. Cependant, on en retire des comportements sur notre ensemble d'attibuts :
+
+-   Une grande majorité de *Tt_sH_Rr* sont corrélées positivement (seul *T1_6h_R2* semble déroger à ce comportement)
+-   On observe des structures rectangulaires avec une faible ou forte corrélation positives
+
+Ces observations confortent les résultats précédents. En effet (cf. la figure 3 ) toutes les courbes des moyennes semble évoluer dans le même sens.
+
+# Analyse des Tt_sH_Rr
+
+Introduisons *GenesT*, la transposé de notre matrice sans les attributs quantitatifs. Elle nous servira tout au long de cette partie pour analyser les Tt_sH_Rr.
+
+```{r, echo=F}
+GenesT <- t(Genes[,-c(37,38,39,40)])
+```
+
+## Calcul et analyse des composantes principales
+
+Une fois l'ACP effectuée, pour l'analyser, nous allons dessiner le graphe des individus. Pour ce jeu de données, nos variables sont les différentes gènes. De fait, nos variables n'apportent que peu d'informations (nous ne savons pas ce que chaque gène représente et ne pouvons pas en sortir de renseignements sur les tendances des traitements) et sont extrêmement nombreuses. Nous ne tracerons donc pas le graphe des variables de par son manque de lisibilité mais aussi le peu de valeur qu'il apporterait à notre analyse.
+
+\FloatBarrier
+
+```{r, echo=F,fig.cap="Graphe des individus et d'inertie des axes", fig.width=8, fig.height=4}
+
+resacp<-PCA(GenesT, scale.unit = TRUE,graph=FALSE)
+
+##Les pourcentages d'inertie que l'on écrit ici ne sont évidemment pas invités de toute pièce, nous avons simplement changé les noms des abscisses et des ordonnées pour correspondre au vocabulaire français autour de l'ACP, et il en sera de même pour la suite
+
+acp <- fviz_pca_ind(resacp,geom=c("point"), axes=c(1, 2), xlab = "Axe 1  (71.1%)", ylab = "Axe 2 (10.5%)")
+
+dims <- fviz_eig(resacp, xlab = "Axes", ylab = "%age d'inertie")
+
+grid.arrange(acp, dims, ncol=2)
+
+```
+
+\FloatBarrier
+
+**Observations :**
+
+Par rapport aux axes : d'après le scree plot, on peut voir que l'inertie des variables cumulés n'augmente pas beaucoup à partir du deuxième axe.
+
+-   L'axe 1 explique 71.1% de l'inertie
+
+-   L'axe 2 explique 10.5% de l'inertie
+
+-   L'axe 3 explique 3.5% de l'inertie
+
+Par conséquent, nous allons limiter l'études des individus aux deux premiers axes qui vont permettre de comprendre l'essentiel de l'inertie totale.
+
+Par rapport aux inerties : d'après notre graphe des individus, ces derniers sont repartis en trois groupes distincts selon leurs inerties respectives.
+
+-   Un groupe A situé à gauche du graphique et centré
+
+-   Un groupe B situé en bas à droite du graphique
+
+-   Un groupe C situé en haut à droite du graphique
+
+**Interprétations** :
+
+D'après notre analyse des axes, dans cette ACP, un groupe se différencie fortement des autres en terme d'inertie au travers du premier axe qui capte la plus importante partie de l'inertie globale. Ainsi, bien que les groupes C et B soient distingués l'un de l'autre par l'axe 2, la séparation entre eux deux n'est pas aussi importante qu'avec le groupe A. Il ne serait donc pas surprenant lors d'un futur clustering de ne trouver que 2 groupes.
+
+## Clustering par les moyennes
+
+Nous allons effectuer un premier clustering par les moyennes, c'est à dire par la méthode des k-means.
+
+### Choix de K - critère de Calinski-Harabasz
+
+Pour cela nous allons nous aider de l'inertie intra (qui représente l'hétérogénéité des classes) et du critère de Calinski-Harabasz (qui représente le rapport de la variance inter-groupes et intra-groupe).
+
+\FloatBarrier
+
+```{r, echo=F,fig.cap="Courbes de l'inertie intra et du critère de CH", fig.width=8, fig.height=3}
+
+set.seed(1234)
+
+Kmax<-20
+reskmeanscl<-matrix(0,nrow=nrow(GenesT),ncol=Kmax-1)
+Iintra<-NULL
+CH<-NULL
+
+for (k in 2:Kmax){
+  
+  # Inertie Intra
+  resaux<-kmeans(GenesT, centers=k)
+  reskmeanscl[,k-1]<-resaux$cluster
+  Iintra<-c(Iintra,resaux$tot.withinss)
+  
+  # CH
+  reskmeans<-kmeans(GenesT, centers=k)
+  CH<-c(CH,index.G1(x=GenesT, cl=reskmeans$cluster))
+  
+}
+
+df<-data.frame(K=2:20,Iintra=Iintra)
+g1<-ggplot(df,aes(x=K,y=Iintra))+
+  geom_line()+
+  geom_point()+
+  xlab("Nombre de classes")+
+  ylab("Inertie intraclasse")
+
+daux<-data.frame(NbClust=2:Kmax,CH=CH)
+g2 <- ggplot(daux,aes(x=NbClust,y=CH))+
+  geom_line()+
+  geom_point()
+
+grid.arrange(g1,g2, ncol=2)
+
+```
+
+\FloatBarrier
+
+**Observations et interprétations :** Nous n'observons pas de "coude" dans la courbe de l'inertie intra, il est donc difficile d'en déduire un K et nous n'utiliserons pas cette indice. Cependant nous observons un pic clair pour *K=2* dans le critère de CH. Pour confirmer ce choix, nous allons nous appuyer sur le critère de silhouette.
+
+\FloatBarrier
+
+### Choix de K - critère de silhouette
+
+Le coefficient de silhouette est une mesure de qualité d'une partition de données. On associe à chaque point son coefficient de silhouette qui est la différence entre sa distance moyenne avec les autres points du groupe et sa distance moyenne avec les points des autres groupes voisins. Le coefficient de silhouette à proprement parler est la moyenne du coefficient de silhouette pour tous les points.
+
+\FloatBarrier
+
+```{r, echo=F, results='hide'}
+
+set.seed(123)
+Silhou<-NULL
+
+for (k in 2:Kmax){
+   aux<-silhouette(reskmeanscl[,k-1], daisy(GenesT))
+   Silhou<-c(Silhou,mean(aux[,3]))
+}
+
+df<-data.frame(K=2:Kmax,Silhouette=Silhou)
+grapheSilhouette <- ggplot(df,aes(x=K,y=Silhouette))+
+  geom_point()+
+  geom_line()+theme(legend.position = "bottom")
+
+reskmeans <- kmeans(GenesT, centers=2)
+
+aux<-silhouette(reskmeans$cl,daisy(GenesT))
+Sil <- fviz_silhouette(aux)+
+theme(plot.title = element_text(size =7)) + rm(df,Silhou,aux)
+
+```
+
+```{r, echo=F,fig.cap="Courbe et graphe des silhouettes", fig.width=8, fig.height=3.2}
+
+grid.arrange(grapheSilhouette,Sil, ncol=2)
+
+```
+
+\FloatBarrier
+
+**Observations :** La courbe de la silhouette est maximisée en *K=2.* Cette valeur de K nous donne une silhouette moyenne de 0,53.
+
+On peut en conclure que le critère de Calinski-Harabasz et le critère de silhouette s'accordent pour donner *K=2* comme le nombre de clusters optimal pour la méthode K-means. Nous allons donc procéder au clustering. 
+
+### Clustering par la méthode de K-means
+
+\FloatBarrier
+
+```{r, echo=F,fig.cap="Répartition des clusters avec k=2 (méthode de k-means)", fig.width=4, fig.height=2.7}
+
+set.seed(125)
+
+reskmeans<-kmeans(GenesT, centers=2)
+fviz_cluster(reskmeans,data=GenesT,ellipse.type="norm",labelsize=8,geom=c("point"), axes= c(1, 2), xlab="Axe 1 (71.1%)", ylab="Axe 2 (10.5%)")
+
+```
+
+\FloatBarrier
+
+**Observations et interprétations:**
+
+La séparation des clusters est ici très distincte et sans outliers. Leurs centres sont positionnés au même niveau par rapport à la 2ème dimension, et sont surtout différenciés par la 1ère dimension, ce qui est cohérent au vu de son impact plus important (71.1% contre 10.5%).
+
+Afin de comparer notre clustering par la méthode de k-means avec un autre et d'évaleur leur cohérence, nous allons effectuer un clustering hiérarchique.
+
+## Clustering hiérarchique
+
+### Choix de K
+
+\FloatBarrier
+
+Pour choisir K, nous allons utiliser les mêmes techniques que lors de la méthode de k-means, c'est à dire les méthodes des silhouettes et de Calinski-Harabasz, mais avec la distance euclidienne entre les individus et la méthode de ward.
+
+\FloatBarrier
+
+```{r, echo=F,results='hide'}
+
+set.seed(1234)
+hward<-hclust(dist(GenesT, method="euclidian"), method="ward.D2")
+
+Silhou<-NULL
+CH<-NULL
+Kmax<-20
+
+for (k in 2:Kmax){
+  
+  clusters = cutree(hward, k=k)
+  aux<-silhouette(clusters, daisy(GenesT))
+  Silhou2<-c(Silhou,mean(aux[,3]))
+  
+  CH<-c(CH,index.G1(x=GenesT, cl=cutree(hward, k=k)))
+  
+}
+
+dataCH<-data.frame(NbClust=2:Kmax,CH=CH)
+graphCH <- ggplot(dataCH,aes(x=NbClust,y=CH))+
+  geom_line()+
+  geom_point()
+
+df<-data.frame(K=2:Kmax,Silhouette=Silhou2)
+grapheSilhouette2 <- ggplot(df,aes(x=K,y=Silhouette))+
+  geom_point()+
+  geom_line()+theme(legend.position = "bottom")
+
+clustersK2= cutree(hward, k=2)
+aux<-silhouette(clustersK2,daisy(GenesT))
+Sil2 <- fviz_silhouette(aux)+
+ theme(plot.title = element_text(size =7)) + rm(df,Silhou2,aux)
+
+```
+
+```{r, echo=F,fig.cap="Graphes des méthodes des silhouettes et de Calinski-Harabasz", fig.width=8, fig.height=4}
+
+grid.arrange(grapheSilhouette,Sil, graphCH, nrow=2)
+
+```
+
+\FloatBarrier
+
+**Observations et interprétations** : Les pics pour le critère de silhouette et le critrère Calinski-Harabasz se situent tous deux en *K=2.* Par ailleurs, la silhouette semble correspondre parfaitement à la silhouette calculée plus tôt avec K-means. On choisit donc *K=2* pour notre classification hiérarchique.
+
+### Clustering hiérarchique
+
+Pour une première visualisation du clustering hiérarchique, nous allons l'utiliser comme habillage de l'ACP.
+
+```{r, echo=F, fig.cap="Répartition des clusters avec k=2 (méthode par hiérarchie)", fig.width=5, fig.height=3}
+
+ClustCH<-cutree(hward,k=2)
+fviz_pca_ind(resacp,geom=c("point"),habillage=as.factor(ClustCH), axes=c(1, 2))
+
+```
+
+
+
+\FloatBarrier
+
+**Observations et interprétations** : Les clusters semblent correspondre à ceux obtenus par la méthode de k-means lorsqu'on les compare à la répartition de la figure 9. 
+
+Pour avoir plus d'informations sur un clustering hiérarchique, on peut tracer un dendrogramme. Avant cela, nous allons comparer nos clusters de manière plus approfondie avec un diagramme de menbrunes.
+
+## Comparaison des deux clusterings
+
+Pour comparer nos deux clusterings on va utiliser un diagramme de membrures. 
+
+\FloatBarrier
+
+```{r, echo=F,fig.cap="Diagramme de membrures des deux clusters effectués", fig.width=3.5, fig.height=3.5}
+
+clust1F <- paste("Kmeans", reskmeans$cluster, sep="")
+clust2F <- paste("CH", ClustCH, sep="")
+tb <- table(clust1F, clust2F)
+chordDiagram(tb)
+
+```
+
+\FloatBarrier
+
+**Observations et interprétations :** Les classes renvoyées par le clustering par K-means et par le clustering hiérarchique sont les mêmes. On peut donc affirmer que nos clusters sont pertinents puisque renvoyés par deux méthodes de clustering différentes.
+
+## Interprétation des clusterings
+
+\FloatBarrier
+
+```{r, echo=F,fig.cap="Dendrogramme des clusters (méthode par hiérarchie)", fig.width=5, fig.height=3.3}
+
+fviz_dend(hward, show_labels = TRUE, k=2, cex=0.5 )
+
+```
+
+\FloatBarrier
+
+**Observations :** Nous observons deux groupes réparties de la manière suivante :
+
+-   L'ensemble des T1_sH_Rr, des T2_1H_Rr et des T3_1H_Rr **(C1)**
+-   L'ensemble des T2_sH_Rr et des T3_sH_Rr **(C2)**
+
+**Interprétations :** En s'appuyant de l'analyse uni et bi-dimensionnel, *C1* correspondrait aux Tt_sH_Rr qui s'expriment le moins et qui sont les moins fiables (i.e. entre deux réplicats les résultats sont différents). En effet, les T1_sH_Rr étaient les attributs qui semblaient moins efficaces que les autres Traitement (T2 et T3). Par ailleurs, la présence des deux réplicats de T2 et T3 à l'heure *s=1* pourrait s'expliquer par leur faible expression dans les gènes. On aurait alors que des prélèvements et des mesures faites 1h après l'administration ne peuvent pas démontrer la fiabilité d'un traitement. Pour cela il faudrait attendre plus longtemps. D'autre part, *C2* correspondrait aux attributs qui s'expriment le plus fortement dans les gènes.
+
+# Analyse des gènes
+
+Pour porter une analyse sur nos gènes, on va préliminairement construire un jeu de données *DataExpMoy* qui va contenir la moyenne des expressions sur les réplicats de chaque gène, pour chaque traitement et chaque heure. On est donc face à un nouveau jeu de données de dimension $n=542$ individus et $p=18$ variables.
+
+Voici une vue partielle de ce nouveau jeu de données :
+
+\FloatBarrier
+
+```{r, echo=F}
+
+##Construction du nouveau jeu de données
+
+genes  <- rownames(Genes)
+T1_1H <- rep(0, length(genes)) 
+T1_2H <- rep(0, length(genes)) 
+T1_3H <- rep(0, length(genes)) 
+T1_4H <- rep(0, length(genes)) 
+T1_5H <- rep(0, length(genes)) 
+T1_6H <- rep(0, length(genes)) 
+T2_1H <- rep(0, length(genes)) 
+T2_2H <- rep(0, length(genes)) 
+T2_3H <- rep(0, length(genes)) 
+T2_4H <- rep(0, length(genes)) 
+T2_5H <- rep(0, length(genes)) 
+T2_6H <- rep(0, length(genes))
+T3_1H <- rep(0, length(genes)) 
+T3_2H <- rep(0, length(genes)) 
+T3_3H <- rep(0, length(genes)) 
+T3_4H <- rep(0, length(genes)) 
+T3_5H <- rep(0, length(genes)) 
+T3_6H <- rep(0, length(genes)) 
+
+for (i in 1:length(genes)) {
+  T1_1H[i] <- (Genes[genes[i], "T1_1H_R1"] + Genes[genes[i], "T1_1H_R2"]) / 2
+  T1_2H[i] <- (Genes[genes[i], "T1_2H_R1"] + Genes[genes[i], "T1_2H_R2"]) / 2
+  T1_3H[i] <- (Genes[genes[i], "T1_3H_R1"] + Genes[genes[i], "T1_3H_R2"]) / 2
+  T1_4H[i] <- (Genes[genes[i], "T1_4H_R1"] + Genes[genes[i], "T1_4H_R2"]) / 2
+  T1_5H[i] <- (Genes[genes[i], "T1_5H_R1"] + Genes[genes[i], "T1_5H_R2"]) / 2
+  T1_6H[i] <- (Genes[genes[i], "T1_6H_R1"] + Genes[genes[i], "T1_6H_R2"]) / 2
+  T2_1H[i] <- (Genes[genes[i], "T2_1H_R1"] + Genes[genes[i], "T2_1H_R2"]) / 2
+  T2_2H[i] <- (Genes[genes[i], "T2_2H_R1"] + Genes[genes[i], "T2_2H_R2"]) / 2
+  T2_3H[i] <- (Genes[genes[i], "T2_3H_R1"] + Genes[genes[i], "T2_3H_R2"]) / 2
+  T2_4H[i] <- (Genes[genes[i], "T2_4H_R1"] + Genes[genes[i], "T2_4H_R2"]) / 2
+  T2_5H[i] <- (Genes[genes[i], "T2_5H_R1"] + Genes[genes[i], "T2_5H_R2"]) / 2
+  T2_6H[i] <- (Genes[genes[i], "T2_6H_R1"] + Genes[genes[i], "T2_6H_R2"]) / 2
+  T3_1H[i] <- (Genes[genes[i], "T3_1H_R1"] + Genes[genes[i], "T3_1H_R2"]) / 2
+  T3_2H[i] <- (Genes[genes[i], "T3_2H_R1"] + Genes[genes[i], "T3_2H_R2"]) / 2
+  T3_3H[i] <- (Genes[genes[i], "T3_3H_R1"] + Genes[genes[i], "T3_3H_R2"]) / 2
+  T3_4H[i] <- (Genes[genes[i], "T3_4H_R1"] + Genes[genes[i], "T3_4H_R2"]) / 2
+  T3_5H[i] <- (Genes[genes[i], "T3_5H_R1"] + Genes[genes[i], "T3_5H_R2"]) / 2
+  T3_6H[i] <- (Genes[genes[i], "T3_6H_R1"] + Genes[genes[i], "T3_6H_R2"]) / 2
+}
+
+DataExpMoy <- data.frame(
+  T1_1H = T1_1H, T1_2H = T1_2H,
+  T1_3H = T1_3H, T1_4H = T1_4H,
+  T1_5H = T1_5H, T1_6H = T1_6H,
+  T2_1H = T2_1H, T2_2H = T2_2H,
+  T2_3H = T2_3H, T2_4H = T2_4H,
+  T2_5H = T2_5H, T2_6H = T2_6H,
+  T3_1H = T3_1H, T3_2H = T3_2H,
+  T3_3H = T3_3H, T3_4H = T3_4H,
+  T3_5H = T3_5H, T3_6H = T3_6H)
+
+rownames(DataExpMoy) <- genes
+
+head(DataExpMoy[,-seq(10,18,1)]) %>%
+  kable(format = "latex", digits = c(4))
+head(DataExpMoy[,-seq(1,9,1)]) %>%
+  kable(format = "latex", digits = c(4))
+  
+```
+
+\FloatBarrier
+
+## Calcul et analyse des composantes principales
+
+Une fois l'ACP effectuée, pour l'interpréter, on va tracer le biplot qui permet de non seulement observer la dispersion des données, comme on l'a vu précédemment, mais aussi l'influence des variables du jeu de données sur chaque dimension de l'ACP.
+
+Plus tôt, on s'est contentés de l'affichage des individus à cause du trop grand nombre de variables et de leur manque d'apport d'informations. Ici, le nombre de variables est divisé par 2 et elles apportent des informations pertinentes sur l'expression de nos gènes.
+
+Pour apporter une information supplémentaire, nous allons habiller les individus selon leurs appartenances aux variables ExpT1, ExpT2 et ExpT3.
+
+\FloatBarrier
+
+```{r, echo=F, fig.width=8, fig.height=8, fig.cap="Visualisation des individus et des variables de l'ACP"}
+
+DataExpMoyACP<-PCA(DataExpMoy, scale.unit=F, graph=F)
+biplot1 <- fviz_pca_biplot(DataExpMoyACP,geom=c("point"), habillage=Genes[,37], select.ind = list(cos=1), title="", xlab = "Axe 1 (85.4%)", ylab = "Axe 2 (6.2%)")
+biplot2 <- fviz_pca_biplot(DataExpMoyACP,geom=c("point"), habillage=Genes[,38], select.ind = list(cos=1), title="", xlab = "Axe 1 (85.4%)", ylab = "Axe 2 (6.2%)")
+biplot3 <- fviz_pca_biplot(DataExpMoyACP,geom=c("point"), habillage=Genes[,39], select.ind = list(cos=1), title="", xlab = "Axe 1 (85.4%)", ylab = "Axe 2 (6.2%)")
+axes <- fviz_eig(DataExpMoyACP, xlab = "Axes", ylab = "%age d'inertie")
+
+grid.arrange(axes, biplot1, biplot2, biplot3, ncol=2, nrow=2)
+
+```
+
+\FloatBarrier
+
+**Observations :**
+
+Par rapport aux axes : d'après le scree plot, on peut voir que l'inertie des variables cumulés n'augmente pas beaucoup à partir du deuxième axe.
+
+-   L'axe 1 explique 85.4% de l'inertie
+
+-   L'axe 2 explique 6.2% de l'inertie
+
+-   L'axe 3 explique \~3% de l'inertie
+
+Par conséquent, nous allons limiter l'études des individus aux deux premiers axes qui vont permettre de comprendre l'essentiel de l'inertie totale.
+
+Par rapport aux individus : une séparation en deux groupes est très clairement marquée par rapport à l'axe 1, mais on peut surtout observer que ces groupes se forment par rapport aux variables ExpT2 et ExpT3 de par l'habillage.
+
+**Interprétations :**
+
+Grâce à notre affichage de l'impact des variables, en observant leur comportement, on peut comprendre lesquelles vont impacter nos dimensions. Plus précisement :
+
+-   Plus un vecteur tend vers la droite, plus sa variable associée aura de l'impact sur la 1ère dimension.
+-   Plus un vecteur tend vers le haut, plus sa variable associée aura de l'impact sur la 2ème dimension.
+
+Le motif ici est très clair,
+
+-   Les variables du traitement 1 ont un très gros impact sur la 2ème dimension
+
+-   Les variables du traitement 2 et 3 ont un un impact important sur la 1ère dimension, mais les variables à l'heure 1 en ont un petit peu moins (avec T3_1H ayant un impact non négligeable sur la 2ème dimension)
+
+Et ce motif par rapport aux traitements 2 et 3 est encore souligné par l'habillage qu'on a utilisé qui souligne le fait que les individus des deux groupes ont tous deux la même valeur pour ExpT2 et pour ExpT3.
+
+La séparation est donc effectuée par les variables autour du traitement 2 et 3, ce qui fait écho avec nos premières observations lors de l'analyse du jeu de données (spécifiquement les figures1 et 2) : l'expression génétique après administration du traitement 1 est très faible en comparaison avec celle après le traitement 2 et 3, il est donc logique qu'ils aient plus d'impact dans la différentiation des individus.
+
+Maintenant qu'on a effectué l'ACP, utilisons ses résultats pour réaliser un clustering.
+
+## Clustering par les moyennes
+
+Le clustering que nous allons réaliser sera par la méthode de K-means (on ne fera pas de dendrogramme car trop de variables = peu lisible)
+
+Avant d'effectuer un clustering, il faut savoir combien de clusters nous allons effectuer ? Pour cela, nous allons utiliser deux méthodes différentes :
+
+-   L'indice de Calinski-Harabasz
+
+-   La silhouette
+
+### Choix de K - critère de Calinski-Harabasz
+
+La courbe de Calinski-Harabasz représente le rapport entre la variance inter-groupes et la variance intra-groupe selon le nombre de classes.
+
+\FloatBarrier
+
+```{r, echo=F,fig.width=4, fig.height=3, fig.cap="Courbe de Calinski-Harabasz pour le jeu de données DataExpMoy"}
+Kmax<-10
+reskmeanscl<-matrix(0,nrow=nrow(DataExpMoy),ncol=Kmax-1)
+Iintra<-NULL
+for (k in 2:Kmax){
+  resaux<-kmeans(DataExpMoy, centers=k)
+  reskmeanscl[,k-1]<-resaux$cluster
+  Iintra<-c(Iintra,resaux$tot.withinss)
+}
+
+df<-data.frame(K=2:10,Iintra=Iintra)
+ggplot(df,aes(x=K,y=Iintra))+
+  geom_line()+
+  geom_point()+
+  xlab("Nombre de classes")+
+  ylab("CH")
+```
+
+\FloatBarrier
+
+**Observations et interprétations :** La donnée à relever est pic de cette courbe, qui représente le nombre de classes le plus optimal pour un clustering . On identifie *K=2*. Nous allons confirmer ce résultat avec l'affichage des silhouettes.
+
+### Choix de K - critère des silhouettes
+
+Nous l'avons vu plus tôt, selon Calinski-Harabasz, le nombre de classes le plus efficace est de 2. Nous allons donc tracer la silhouette pour 2 classes, puis pour d'autres nombres de classes à mesure de comparaison.
+
+\FloatBarrier
+
+```{r, echo=F, results='hide'}
+
+Classif<-kmeans(DataExpMoy,2,nstart=10)
+aux<-silhouette(Classif$cl, daisy(DataExpMoy))
+s2 <- fviz_silhouette(aux)+theme(plot.title = element_text(size =9))
+
+Classif<-kmeans(DataExpMoy,3,nstart=10)
+aux<-silhouette(Classif$cl, daisy(DataExpMoy))
+s3 <- fviz_silhouette(aux)+theme(plot.title = element_text(size =9))
+
+Classif<-kmeans(DataExpMoy,4,nstart=10)
+aux<-silhouette(Classif$cl, daisy(DataExpMoy))
+s4 <- fviz_silhouette(aux)+theme(plot.title = element_text(size =9))
+```
+
+```{r, echo=F, fig.cap="Graphe des silhouettes pour 2, 3 et 4 clusters", fig.width=15, fig.height=5}
+
+grid.arrange(s2,s3,s4,ncol=3)
+
+```
+
+\FloatBarrier
+
+**Observations et interprétations :** *K=2* maximise la sihouette moyenne (0.65) comparée à K=3 ou K=4 (environ 0.45). Ce résultat vient soutenir celui du critère de Calinski-Harabasz.
+
+De plus, aucun des points des cluster pour K=2 ont des coefficient de silhouette est négatif contrairement à K=3 et K=4.
+
+Nous choisissons donc un clustering à 2 centres.
+
+### Clustering par la méthode de K-means
+
+\FloatBarrier
+
+```{r, echo=F, fig.cap="Répartition des clusters avec k=2 (méthode de k-means)", fig.width=4, fig.height=4}
+
+set.seed(1234)
+
+DataExpMoyKMeans<-kmeans(DataExpMoy, centers=2)
+fviz_cluster(DataExpMoyKMeans,data=DataExpMoy,ellipse.type="norm",labelsize=8,geom=c("point"), title="")
+```
+
+\FloatBarrier
+
+Voici la classification qui en ressort. On peut voir qu'elle se fait principalement autour de la différence en la première dimension, faisant écho à nos observations lors de l'ACP. C'est une observation logique : la dimension 1 est celle qui apporte le plus d'informations, et celle où le plus de variables ont un impact.
+
+## Clustering hiérarchique
+
+Afin d'évaluer notre précédent clustering, nous allons effectuer un clustering avec le même nombre de clusters (*k=2*) mais une méthode différente et comparer les deux résultats.
+
+On va utiliser la méthode de clustering hiérarchique, cependant nous n'allons pas tracer de dendrogramme car le grand nombre d'individus le rend difficilement lisible/interprétable.
+
+## Comparaison des clusters
+
+\FloatBarrier
+
+```{r, echo=F, fig.cap="Tableau de comparaison des deux clusters", fig.width=4, fig.height=4}
+hclust<-hclust(dist(DataExpMoy),method="ward.D2")
+
+ClassK2=cutree(hclust,k=2)
+clust1F <- paste("Kmeans", DataExpMoyKMeans$cluster, sep="")
+clust2F <- paste("CH", ClassK2, sep="")
+tb <- table(clust1F, clust2F)
+tb
+```
+
+\FloatBarrier
+
+**Observations :** Une nouvelle fois, la méthode de Kmeans ou Hiérarchiques renvoyent des clusters similaires. Seuls deux individus sont classés différemment.
+
+**Interprétations :** Nous pouvons désormais considérer les clusters obtenus comme optimaux. Pour la suite nous utiliserons les clusters de Kmeans.
+
+\FloatBarrier
+
+```{r, echo=F, fig.cap="Diagramme de membrures de comparaison du cluster par k-means avec la variable ExpT1", fig.width=4, fig.height=4}
+
+clustK <- paste("Kmeans", DataExpMoyKMeans$cluster, sep="")
+clustEXPT1 <- paste("EXPT1", Genes[,37], sep="")
+tb1 <- table(clustK, clustEXPT1)
+
+chordDiagram(tb1)
+```
+
+\FloatBarrier
+
+**Observations et interprétations :** Les deux clusters de k-means sont projetés confusement sur les valeurs de EXPT1. Par conséquent, il n'est pas possible de ressortir de cette figure une interprétation à nos clusters. 
+
+Nous allons donc nous reporter sur une projection sur les valeurs de ExpT2 et ExpT3.
+
+\FloatBarrier
+
+```{r, echo=F, fig.cap="Diagramme de membrures de comparaison du cluster par k-means avec la variables ExpT2", fig.width=4, fig.height=4}
+
+clustEXPT2 <- paste("EXPT2", Genes[,38], sep="")
+
+tb2 <- table(clustK, clustEXPT2)
+
+chordDiagram(tb2)
+
+```
+
+\FloatBarrier
+
+```{r, echo=F, fig.cap="Diagramme de membrures de comparaison du cluster par k-means avec la variables ExpT3", fig.width=4, fig.height=4}
+
+clustEXPT3 <- paste("EXPT3", Genes[,39], sep="")
+
+tb3 <- table(clustK, clustEXPT3)
+
+chordDiagram(tb3)
+
+```
+
+\FloatBarrier
+
+**Observations et interprétations :** Sur les deux diagrammes de membrures, les clusters de K-means sont projetés très distinctement sur les valeurs des attributs respectifs ExpT2 et ExpT3 "Sur" et "Sous". Nos clusters correspondent donc aux "gènes sur-exprimés" et "aux gènes sous-exprimés".
+
+## Clustering des gènes à partir des variables qualitatives
+
+Afin de confirmer cette observation précédente, nous allons réaliser un dernier clustering par rapport à nos variables qualitatives. Ce clustering sera donc réalisé par la méthode des k-modes.
+
+Le choix du nombre de clusters K=2 ici s'est fait pour permettre la comparaison avec les clusterings précédents. En effet, le but de ce clustering à partir des variables qualitatives est pour prouver notre raisonnement à l'issue de l'interprétation des figures 19 et 20.
+
+Pour le visualiser, nous allons l'utiliser comme habillage de l'ACP tout comme nous l'avons fait précédemment (cf. figure 11).
+
+\FloatBarrier
+
+```{r, echo=F, fig.cap="Graphe des individus de l'ACP avec l'habillage par le cluster", fig.width=4, fig.height=4}
+set.seed(123)
+clkmodes<-kmodes(Genes[,c(37,38,39)],2,iter.max=100,weight=FALSE)
+DataExpMoyACP<-PCA(DataExpMoy, scale.unit=F, graph=F)
+fviz_pca_ind(DataExpMoyACP,geom=c("point"),habillage=as.factor(clkmodes$cluster),select.ind = list(cos=1), title="")
+```
+
+\FloatBarrier
+
+**Observations et interprétations :** Ici, on peut voir qu'encore une fois, le clustering est très similaire au clustering précédent effectué sur les gènes (cf. figure 17). Nous avons précédemment observé que ce clustering semblait bien correspondre à l'appartenance aux variables ExpT2 et ExpT3. 
+
+Pour confirmer ses observations, nous allons étudier le tableau de comparaison de deux clusters : notre cluster par k-means des gènes (cf. figure 17), et notre cluster par k-modes à partir des variables qualitatives.
+
+\FloatBarrier
+
+```{r, echo=F, fig.cap="Tableaux de comparaison des deux clusters", fig.width=4, fig.height=4}
+clustKmeans <- paste("Kmeans", clkmodes$cluster, sep="")
+clustKmodes <- paste("Kmodes", DataExpMoyKMeans$cluster, sep="")
+
+tb <- table(clustKmeans, clustKmodes)
+tb
+```
+
+**Observations et interprétations:** La correspondance entre nos deux clusters est très claire.
+- Le cluster k-means 1 correspond au cluster k-modes 2 (à 2 individus près sur 252).
+- Le cluster k-means 2 correspond au cluster k-modes 1 (à 1 individus près sur 290).
+
+# Conclusion
+
+A la suite de nos analyses, plusieurs informations sont ressorties :
+
+- Les traitements 2 et 3 ont un impact significatif sur l'expression des gènes en comparaison avec le traitement 1
+- Les gènes peuvent se rassembler sous deux groupes de clustering distincts autour de leur expression après l'administration des traitements T2 et T3 
+
+Ces résultats mettent en évidence l'importance des traitements T2 et T3 dans l'évolution de l'expression génétique.
+
